@@ -1,0 +1,6 @@
+{
+  "name": "TrackFloat",
+  "description": "Floating MediaSession overlay with real-time playback tracking and customizable typography, alignment, size, and opacity.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,88 @@
+<resources>
+    <string name="app_name">TrackFloat</string>
+    <string name="header_subtitle">Real-time MediaSession Floating Display</string>
+    <string name="notification_listener_label">TrackFloat Media Session Reader</string>
+
+    <!-- Floating Overlay Status & Permissions -->
+    <string name="overlay_card_title">Floating Window</string>
+    <string name="overlay_status_active">Overlay Active — Drag to move</string>
+    <string name="overlay_status_inactive">Overlay Hidden</string>
+    <string name="overlay_permission_required_title">Display Over Other Apps Required</string>
+    <string name="overlay_permission_required_desc">Grant overlay permission so the floating artist and song window can appear above other apps.</string>
+    <string name="notification_access_required_title">Notification Access Required for Media Apps</string>
+    <string name="notification_access_required_desc">Enable Notification Access for TrackFloat so Android MediaSessionManager can read artist and song updates from Spotify, YouTube Music, and other media players.</string>
+    <string name="notification_access_granted">Media Player Access Enabled</string>
+    <string name="action_grant_notification_access">Grant Notification Access</string>
+    <string name="action_grant_overlay_permission">Grant Overlay Permission</string>
+    <string name="action_start_overlay">Show Floating Window</string>
+    <string name="action_stop_overlay">Hide Floating Window</string>
+    <string name="action_allow_notifications">Enable Service Notification</string>
+
+    <!-- Live Preview -->
+    <string name="section_live_preview">Live Window Preview</string>
+    <string name="preview_badge_live">LIVE WYSIWYG</string>
+    <string name="preview_dimensions_format">%1$ddp × %2$ddp • %3$d/%4$dsp • %5$d%%</string>
+
+    <!-- Configuration Controls -->
+    <string name="section_configuration">Window Configuration</string>
+    <string name="config_title_text_size_label">Title Size</string>
+    <string name="config_artist_text_size_label">Artist Size</string>
+    <string name="config_window_width_label">Window Width</string>
+    <string name="config_window_height_label">Window Height</string>
+    <string name="config_text_alignment_label">Text Alignment</string>
+    <string name="config_opacity_label">Background Opacity</string>
+    <string name="config_show_status_indicator">Show Live Playback Dot</string>
+    <string name="config_show_status_indicator_desc">Displays a live green/amber status indicator next to the track</string>
+    <string name="config_click_through">Click-Through Mode</string>
+    <string name="config_click_through_desc">Lets taps pass through the floating overlay to apps underneath</string>
+    <string name="action_center_overlay">Center Horizontally</string>
+    <string name="config_full_width_format">%1$d dp (Full)</string>
+    <string name="config_corner_radius_label">Corner Roundness</string>
+    <string name="align_left">Left</string>
+    <string name="align_center">Center</string>
+    <string name="align_right">Right</string>
+    <string name="preset_compact">Compact</string>
+    <string name="preset_standard">Standard</string>
+    <string name="preset_large">Large</string>
+    <string name="action_reset_defaults">Reset Defaults</string>
+    <string name="action_save_settings">Save Settings</string>
+    <string name="action_restore_settings">Restore Settings</string>
+    <string name="settings_saved_success">Settings saved to file</string>
+    <string name="settings_restored_success">Settings restored</string>
+    <string name="settings_save_error">Could not save settings file</string>
+    <string name="settings_restore_error">Invalid or unreadable settings file</string>
+
+    <!-- MediaSession Real-Time Tracker & Source -->
+    <string name="section_media_session">MediaSession Real-Time Tracker</string>
+    <string name="media_session_state_playing">PLAYING</string>
+    <string name="media_session_state_paused">PAUSED</string>
+    <string name="media_session_state_stopped">STOPPED</string>
+    <string name="media_session_state_buffering">BUFFERING</string>
+    <string name="media_session_state_idle">IDLE</string>
+    <string name="media_session_source_external">Tracking: %1$s</string>
+    <string name="media_session_source_waiting">Listening via MediaSessionManager • Play music in any app</string>
+    <string name="media_session_source_needs_access">Grant Notification Access above to read external media players</string>
+    <string name="active_sessions_label">Active Media Players</string>
+    <string name="session_auto_follow">Auto (Playing)</string>
+    <string name="test_session_title">Built-in Test Session</string>
+    <string name="media_track_title_label">Song Title</string>
+    <string name="media_artist_name_label">Artist Name</string>
+    <string name="action_update_metadata">Test Custom Track</string>
+    <string name="action_previous_track">Previous track</string>
+    <string name="action_play_pause">Play or pause</string>
+    <string name="action_next_track">Next track</string>
+    <string name="sample_tracks_label">Quick Test Tracks</string>
+
+    <!-- Notification & Overlay Service -->
+    <string name="notification_channel_name">Media Playback &amp; Floating Window</string>
+    <string name="notification_channel_desc">Displays tracked MediaSession metadata and keeps the floating window active.</string>
+    <string name="notification_action_play">Play</string>
+    <string name="notification_action_pause">Pause</string>
+    <string name="notification_action_next">Next</string>
+    <string name="notification_action_prev">Previous</string>
+    <string name="notification_action_hide">Hide</string>
+    <string name="overlay_close_cd">Close floating window</string>
+    <string name="overlay_open_settings_cd">Open TrackFloat configuration</string>
+    <string name="waiting_for_media_title">Waiting for media...</string>
+    <string name="waiting_for_media_artist">Play a song in any media app</string>
+</resources>
