@@ -157,7 +157,7 @@ fun TrackFloatScreen(viewModel: TrackFloatViewModel) {
     }
 
   val onSaveSettingsClick: () -> Unit = {
-    saveSettingsLauncher.launch("trackfloat-settings.json")
+    saveSettingsLauncher.launch("uncute-floating-song-title-settings.json")
   }
 
   val onRestoreSettingsClick: () -> Unit = {

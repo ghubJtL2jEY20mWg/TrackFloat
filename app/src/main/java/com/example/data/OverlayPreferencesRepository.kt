@@ -219,7 +219,8 @@ class OverlayPreferencesRepository(private val context: Context) {
 
   companion object {
     private const val BACKUP_FORMAT_VERSION = 1
-    private const val BACKUP_APP_ID = "TrackFloat"
+    private const val BACKUP_APP_ID = "unCute Floating Song Title"
+    private const val LEGACY_BACKUP_APP_ID = "TrackFloat"
     private const val MAX_BACKUP_BYTES = 64 * 1024
 
     fun serializeConfig(config: OverlayConfig): String {
@@ -246,13 +247,15 @@ class OverlayPreferencesRepository(private val context: Context) {
         "Backup file is empty or too large"
       }
       val json = JSONObject(rawJson)
+      val appField = json.optString("app")
       val hasRecognizedKey =
-        json.optString("app") == BACKUP_APP_ID ||
+        appField == BACKUP_APP_ID ||
+          appField == LEGACY_BACKUP_APP_ID ||
           json.has("titleTextSizeSp") ||
           json.has("windowWidthDp") ||
           json.has("windowHeightDp") ||
           json.has("backgroundOpacity")
-      require(hasRecognizedKey) { "Not a TrackFloat settings file" }
+      require(hasRecognizedKey) { "Not a valid settings file" }
 
       val defaults = OverlayConfig.Default
       val alignment =

@@ -1,7 +1,7 @@
 <resources>
-    <string name="app_name">TrackFloat</string>
+    <string name="app_name">unCute Floating Song Title</string>
     <string name="header_subtitle">Real-time MediaSession Floating Display</string>
-    <string name="notification_listener_label">TrackFloat Media Session Reader</string>
+    <string name="notification_listener_label">unCute Floating Song Title Media Reader</string>
 
     <!-- Floating Overlay Status & Permissions -->
     <string name="overlay_card_title">Floating Window</string>
@@ -10,7 +10,7 @@
     <string name="overlay_permission_required_title">Display Over Other Apps Required</string>
     <string name="overlay_permission_required_desc">Grant overlay permission so the floating artist and song window can appear above other apps.</string>
     <string name="notification_access_required_title">Notification Access Required for Media Apps</string>
-    <string name="notification_access_required_desc">Enable Notification Access for TrackFloat so Android MediaSessionManager can read artist and song updates from Spotify, YouTube Music, and other media players.</string>
+    <string name="notification_access_required_desc">Enable Notification Access for unCute Floating Song Title so Android MediaSessionManager can read artist and song updates from Spotify, YouTube Music, and other media players.</string>
     <string name="notification_access_granted">Media Player Access Enabled</string>
     <string name="action_grant_notification_access">Grant Notification Access</string>
     <string name="action_grant_overlay_permission">Grant Overlay Permission</string>
@@ -82,7 +82,7 @@
     <string name="notification_action_prev">Previous</string>
     <string name="notification_action_hide">Hide</string>
     <string name="overlay_close_cd">Close floating window</string>
-    <string name="overlay_open_settings_cd">Open TrackFloat configuration</string>
+    <string name="overlay_open_settings_cd">Open unCute Floating Song Title configuration</string>
     <string name="waiting_for_media_title">Waiting for media...</string>
     <string name="waiting_for_media_artist">Play a song in any media app</string>
 </resources>
