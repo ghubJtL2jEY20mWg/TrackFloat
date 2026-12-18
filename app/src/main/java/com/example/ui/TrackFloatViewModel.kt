@@ -9,13 +9,13 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.R
 import com.example.data.OverlayPreferencesRepository
+import com.example.media.AppExitController
 import com.example.media.FloatingMediaService
 import com.example.media.MediaSessionCoordinator
 import com.example.model.ActiveSessionSummary
 import com.example.model.MediaPlaybackInfo
 import com.example.model.OverlayConfig
 import com.example.model.OverlayTextAlignment
-import com.example.model.TrackItem
 import com.example.model.getDisplayWidthDp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -50,23 +50,15 @@ class TrackFloatViewModel(application: Application) : AndroidViewModel(applicati
 
   val playbackInfo: StateFlow<MediaPlaybackInfo> = coordinator.playbackInfo
   val isOverlayRunning: StateFlow<Boolean> = coordinator.isOverlayRunning
-  val currentTrackId: StateFlow<String> = coordinator.currentTrackId
   val hasNotificationAccess: StateFlow<Boolean> = coordinator.hasNotificationAccess
   val externalSessions: StateFlow<List<ActiveSessionSummary>> = coordinator.externalSessions
   val pinnedPackage: StateFlow<String?> = coordinator.pinnedPackage
-  val sampleTracks: List<TrackItem> = coordinator.sampleTracks
 
   private val _hasOverlayPermission = MutableStateFlow(Settings.canDrawOverlays(appContext))
   val hasOverlayPermission: StateFlow<Boolean> = _hasOverlayPermission.asStateFlow()
 
   private val _maxDisplayWidthDp = MutableStateFlow(getDisplayWidthDp(appContext))
   val maxDisplayWidthDp: StateFlow<Float> = _maxDisplayWidthDp.asStateFlow()
-
-  private val _customTitleInput = MutableStateFlow(coordinator.sampleTracks.first().title)
-  val customTitleInput: StateFlow<String> = _customTitleInput.asStateFlow()
-
-  private val _customArtistInput = MutableStateFlow(coordinator.sampleTracks.first().artist)
-  val customArtistInput: StateFlow<String> = _customArtistInput.asStateFlow()
 
   private val _statusMessageResId = MutableSharedFlow<Int>(extraBufferCapacity = 4)
   val statusMessageResId: SharedFlow<Int> = _statusMessageResId.asSharedFlow()
@@ -88,6 +80,30 @@ class TrackFloatViewModel(application: Application) : AndroidViewModel(applicati
 
   fun setArtistTextSize(sizeSp: Float) {
     viewModelScope.launch { prefsRepository.updateArtistTextSize(sizeSp) }
+  }
+
+  fun setLinkTextSizes(linked: Boolean) {
+    viewModelScope.launch { prefsRepository.updateLinkTextSizes(linked) }
+  }
+
+  fun setLineCount(lineCount: Int) {
+    viewModelScope.launch { prefsRepository.updateLineCount(lineCount) }
+  }
+
+  fun setShowTitle(show: Boolean) {
+    viewModelScope.launch { prefsRepository.updateShowTitle(show) }
+  }
+
+  fun setShowArtist(show: Boolean) {
+    viewModelScope.launch { prefsRepository.updateShowArtist(show) }
+  }
+
+  fun setSwapTitleAndArtist(swapped: Boolean) {
+    viewModelScope.launch { prefsRepository.updateSwapTitleAndArtist(swapped) }
+  }
+
+  fun setWordWrap(enabled: Boolean) {
+    viewModelScope.launch { prefsRepository.updateWordWrap(enabled) }
   }
 
   fun setWindowWidth(widthDp: Float) {
@@ -112,8 +128,16 @@ class TrackFloatViewModel(application: Application) : AndroidViewModel(applicati
     viewModelScope.launch { prefsRepository.updateCornerRadius(radiusDp) }
   }
 
-  fun setShowPlaybackIndicator(show: Boolean) {
-    viewModelScope.launch { prefsRepository.updateShowPlaybackIndicator(show) }
+  fun setOverlayMargin(marginDp: Float) {
+    viewModelScope.launch { prefsRepository.updateOverlayMargin(marginDp) }
+  }
+
+  fun setShowWindowOutline(show: Boolean) {
+    viewModelScope.launch { prefsRepository.updateShowWindowOutline(show) }
+  }
+
+  fun setShowTextOutline(show: Boolean) {
+    viewModelScope.launch { prefsRepository.updateShowTextOutline(show) }
   }
 
   fun setClickThrough(enabled: Boolean) {
@@ -212,26 +236,6 @@ class TrackFloatViewModel(application: Application) : AndroidViewModel(applicati
     syncNotificationIfRunning()
   }
 
-  fun selectSampleTrack(track: TrackItem) {
-    coordinator.selectTrack(track, autoPlay = true)
-    _customTitleInput.value = track.title
-    _customArtistInput.value = track.artist
-    syncNotificationIfRunning()
-  }
-
-  fun onCustomTitleChange(value: String) {
-    _customTitleInput.value = value
-  }
-
-  fun onCustomArtistChange(value: String) {
-    _customArtistInput.value = value
-  }
-
-  fun applyCustomTrackMetadata() {
-    coordinator.updateCustomTrack(_customTitleInput.value, _customArtistInput.value)
-    syncNotificationIfRunning()
-  }
-
   fun startFloatingOverlay() {
     refreshPermissionsAndSessions()
     if (!Settings.canDrawOverlays(appContext)) return
@@ -252,6 +256,10 @@ class TrackFloatViewModel(application: Application) : AndroidViewModel(applicati
         action = FloatingMediaService.ACTION_HIDE_OVERLAY
       }
     appContext.startService(intent)
+  }
+
+  fun exitAppCompletely() {
+    AppExitController.exitAppCompletely(appContext)
   }
 
   private fun syncNotificationIfRunning() {

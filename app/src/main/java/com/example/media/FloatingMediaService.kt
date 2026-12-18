@@ -16,13 +16,13 @@ import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.media.session.PlaybackState
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
+import android.text.Layout
 import android.text.SpannableStringBuilder
 import android.text.Spanned
-import android.text.TextUtils
 import android.text.style.RelativeSizeSpan
 import android.util.DisplayMetrics
 import android.util.TypedValue
@@ -47,6 +47,7 @@ import com.example.model.MediaPlaybackInfo
 import com.example.model.OverlayConfig
 import com.example.model.OverlayTextAlignment
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -66,9 +67,8 @@ class FloatingMediaService : Service() {
 
   private var overlayRoot: FrameLayout? = null
   private var cardContainer: LinearLayout? = null
-  private var statusDotView: View? = null
-  private var titleTextView: TextView? = null
-  private var artistTextView: TextView? = null
+  private var titleTextView: OutlinedTextView? = null
+  private var artistTextView: OutlinedTextView? = null
   private var textColumn: LinearLayout? = null
   private var closeButton: ImageButton? = null
   private var windowParams: WindowManager.LayoutParams? = null
@@ -113,6 +113,18 @@ class FloatingMediaService : Service() {
         coordinator.setOverlayRunning(false)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
+      }
+      ACTION_EXIT_APP -> {
+        removeOverlayWindow()
+        coordinator.setOverlayRunning(false)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        notificationManager.cancel(NOTIFICATION_ID)
+        stopSelf()
+        AppExitController.terminateProcess(applicationContext)
+      }
+      ACTION_TOGGLE_CLICK_THROUGH -> {
+        val nextState = !latestConfig.clickThrough
+        serviceScope.launch { prefsRepository.updateClickThrough(nextState) }
       }
       ACTION_SYNC_NOTIFICATION -> {
         updateNotification()
@@ -186,21 +198,19 @@ class FloatingMediaService : Service() {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
       )
 
-    val prevIntent = serviceActionPendingIntent(ACTION_PREVIOUS, 11)
-    val playPauseIntent = serviceActionPendingIntent(ACTION_PLAY_PAUSE, 12)
-    val nextIntent = serviceActionPendingIntent(ACTION_NEXT, 13)
+    val clickThroughIntent = serviceActionPendingIntent(ACTION_TOGGLE_CLICK_THROUGH, 16)
     val hideIntent = serviceActionPendingIntent(ACTION_HIDE_OVERLAY, 14)
+    val exitIntent = serviceActionPendingIntent(ACTION_EXIT_APP, 15)
 
-    val playPauseIcon =
-      if (info.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
-    val playPauseLabel =
-      getString(
-        if (info.isPlaying) R.string.notification_action_pause else R.string.notification_action_play
-      )
-
-    val title = info.title.ifBlank { getString(R.string.waiting_for_media_title) }
-    val artist = info.artist.ifBlank { getString(R.string.waiting_for_media_artist) }
-    val subText = info.sourceAppName.ifBlank { getString(R.string.app_name) }
+    val title = normalizeText(info.title).ifBlank { getString(R.string.waiting_for_media_title) }
+    val artist = normalizeText(info.artist)
+    val trackSummary = if (artist.isNotBlank()) "$title — $artist" else title
+    val subText =
+      buildList {
+          if (info.sourceAppName.isNotBlank()) add(info.sourceAppName)
+          if (latestConfig.clickThrough) add(getString(R.string.notification_action_click_through_on))
+        }
+        .joinToString(" • ")
 
     val builder =
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -211,58 +221,42 @@ class FloatingMediaService : Service() {
 
     builder
       .setSmallIcon(android.R.drawable.ic_media_play)
-      .setContentTitle(title)
-      .setContentText(artist)
-      .setSubText(subText)
+      .setContentTitle(getString(R.string.app_name))
+      .setContentText(trackSummary)
       .setContentIntent(openAppIntent)
       .setVisibility(Notification.VISIBILITY_PUBLIC)
       .setOngoing(info.isPlaying || overlayAttached)
       .setOnlyAlertOnce(true)
 
-    if (!info.isExternalSession && coordinator.mediaSession.isActive) {
-      builder
-        .addAction(
-          Notification.Action.Builder(
-              android.R.drawable.ic_media_previous,
-              getString(R.string.notification_action_prev),
-              prevIntent,
-            )
-            .build()
-        )
-        .addAction(
-          Notification.Action.Builder(playPauseIcon, playPauseLabel, playPauseIntent).build()
-        )
-        .addAction(
-          Notification.Action.Builder(
-              android.R.drawable.ic_media_next,
-              getString(R.string.notification_action_next),
-              nextIntent,
-            )
-            .build()
-        )
-        .addAction(
-          Notification.Action.Builder(
-              android.R.drawable.ic_menu_close_clear_cancel,
-              getString(R.string.notification_action_hide),
-              hideIntent,
-            )
-            .build()
-        )
-        .setStyle(
-          Notification.MediaStyle()
-            .setMediaSession(coordinator.mediaSession.sessionToken)
-            .setShowActionsInCompactView(0, 1, 2)
-        )
-    } else {
-      builder.addAction(
-        Notification.Action.Builder(
-            android.R.drawable.ic_menu_close_clear_cancel,
-            getString(R.string.notification_action_hide),
-            hideIntent,
-          )
-          .build()
-      )
+    if (subText.isNotBlank()) {
+      builder.setSubText(subText)
     }
+
+    val clickThroughAction =
+      Notification.Action.Builder(
+          Icon.createWithResource(this, R.drawable.ic_layers),
+          getString(R.string.notification_action_click_through),
+          clickThroughIntent,
+        )
+        .build()
+
+    val hideAction =
+      Notification.Action.Builder(
+          Icon.createWithResource(this, R.drawable.ic_layers_clear),
+          getString(R.string.notification_action_hide),
+          hideIntent,
+        )
+        .build()
+
+    val exitAction =
+      Notification.Action.Builder(
+          Icon.createWithResource(this, R.drawable.ic_power_off),
+          getString(R.string.notification_action_exit),
+          exitIntent,
+        )
+        .build()
+
+    builder.addAction(clickThroughAction).addAction(hideAction).addAction(exitAction)
 
     return builder.build()
   }
@@ -290,15 +284,15 @@ class FloatingMediaService : Service() {
 
     val (displayWidthPx, displayHeightPx) = getDisplayBoundsPx()
     val targetWidthPx = resolveTargetWidthPx(latestConfig.windowWidthDp, displayWidthPx)
-    val targetHeightPx = dpToPx(latestConfig.windowHeightDp)
+    val minHeightPx = dpToPx(latestConfig.windowHeightDp)
     val targetX = resolveTargetX(latestConfig, targetWidthPx, displayWidthPx)
     val targetY =
-      latestConfig.overlayY.coerceIn(0, (displayHeightPx - targetHeightPx).coerceAtLeast(0))
+      latestConfig.overlayY.coerceIn(0, (displayHeightPx - minHeightPx).coerceAtLeast(0))
 
     val params =
       WindowManager.LayoutParams(
           targetWidthPx,
-          targetHeightPx,
+          WindowManager.LayoutParams.WRAP_CONTENT,
           windowType,
           resolveWindowFlags(latestConfig.clickThrough),
           PixelFormat.TRANSLUCENT,
@@ -311,24 +305,13 @@ class FloatingMediaService : Service() {
 
     val robotoCondensed = ResourcesCompat.getFont(this, R.font.roboto_condensed)
 
-    val root = FrameLayout(this)
+    val root = FrameLayout(this).apply { minimumHeight = minHeightPx }
 
     val card =
       LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        val horizPad = dpToPx(14f)
-        val vertPad = dpToPx(8f)
-        setPadding(horizPad, vertPad, dpToPx(28f), vertPad)
-      }
-
-    val dotSize = dpToPx(8f)
-    val dot =
-      View(this).apply {
-        layoutParams =
-          LinearLayout.LayoutParams(dotSize, dotSize).apply {
-            marginEnd = dpToPx(10f)
-          }
+        minimumHeight = minHeightPx
       }
 
     val textCol =
@@ -337,25 +320,33 @@ class FloatingMediaService : Service() {
         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
       }
 
-    val strokePadX = dpToPx(2f)
+    val strokePadX = if (latestConfig.showTextOutline) dpToPx(2f) else 0
+    val strokePadY = if (latestConfig.showTextOutline) dpToPx(1f) else 0
     val titleTv =
       OutlinedTextView(this).apply {
         setTextColor(Color.WHITE)
         typeface = robotoCondensed ?: Typeface.create("sans-serif-condensed", Typeface.NORMAL)
-        maxLines = 1
-        ellipsize = TextUtils.TruncateAt.END
+        isSingleLine = false
+        maxLines = Int.MAX_VALUE
+        ellipsize = null
         includeFontPadding = false
-        setPadding(strokePadX, 0, strokePadX, 0)
+        setPadding(strokePadX, strokePadY, strokePadX, strokePadY)
+        layoutParams =
+          LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+          )
       }
 
     val artistTv =
       OutlinedTextView(this).apply {
         setTextColor(Color.WHITE)
         typeface = robotoCondensed ?: Typeface.create("sans-serif-condensed", Typeface.NORMAL)
-        maxLines = 1
-        ellipsize = TextUtils.TruncateAt.END
+        isSingleLine = false
+        maxLines = Int.MAX_VALUE
+        ellipsize = null
         includeFontPadding = false
-        setPadding(strokePadX, 0, strokePadX, 0)
+        setPadding(strokePadX, strokePadY, strokePadX, strokePadY)
         val lp =
           LinearLayout.LayoutParams(
               LinearLayout.LayoutParams.MATCH_PARENT,
@@ -367,7 +358,6 @@ class FloatingMediaService : Service() {
 
     textCol.addView(titleTv)
     textCol.addView(artistTv)
-    card.addView(dot)
     card.addView(textCol)
 
     val closeBtn =
@@ -398,12 +388,13 @@ class FloatingMediaService : Service() {
       card,
       FrameLayout.LayoutParams(
         FrameLayout.LayoutParams.MATCH_PARENT,
-        FrameLayout.LayoutParams.MATCH_PARENT,
+        FrameLayout.LayoutParams.WRAP_CONTENT,
       ),
     )
     root.addView(closeBtn)
-    root.post {
-      val hitRect = android.graphics.Rect()
+
+    val updateCloseTouchDelegate = {
+      val hitRect = Rect()
       closeBtn.getHitRect(hitRect)
       val expand = dpToPx(10f)
       hitRect.top -= expand
@@ -412,6 +403,8 @@ class FloatingMediaService : Service() {
       hitRect.right += expand
       root.touchDelegate = TouchDelegate(hitRect, closeBtn)
     }
+    root.post { updateCloseTouchDelegate() }
+    root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateCloseTouchDelegate() }
 
     val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
     var initialX = 0
@@ -443,8 +436,10 @@ class FloatingMediaService : Service() {
           }
           if (isDragging) {
             val (displayW, displayH) = getDisplayBoundsPx()
-            val maxX = (displayW - params.width).coerceAtLeast(0)
-            val maxY = (displayH - params.height).coerceAtLeast(0)
+            val effectiveW = root.width.takeIf { it > 0 } ?: params.width
+            val effectiveH = root.height.takeIf { it > 0 } ?: dpToPx(latestConfig.windowHeightDp)
+            val maxX = (displayW - effectiveW).coerceAtLeast(0)
+            val maxY = (displayH - effectiveH).coerceAtLeast(0)
             val centerX = maxX / 2
             val centerY = maxY / 2
             val snapThresholdPx = dpToPx(18f)
@@ -498,7 +493,6 @@ class FloatingMediaService : Service() {
 
     overlayRoot = root
     cardContainer = card
-    statusDotView = dot
     titleTextView = titleTv
     artistTextView = artistTv
     textColumn = textCol
@@ -512,73 +506,24 @@ class FloatingMediaService : Service() {
   private fun applyConfigAndPlaybackToOverlay(config: OverlayConfig, playback: MediaPlaybackInfo) {
     val root = overlayRoot ?: return
     val card = cardContainer ?: return
-    val dot = statusDotView ?: return
     val titleTv = titleTextView ?: return
     val artistTv = artistTextView ?: return
     val textCol = textColumn ?: return
     val params = windowParams ?: return
 
-    val (displayWidthPx, displayHeightPx) = getDisplayBoundsPx()
-    val widthPx = resolveTargetWidthPx(config.windowWidthDp, displayWidthPx)
-    val heightPx = dpToPx(config.windowHeightDp)
-    val targetFlags = resolveWindowFlags(config.clickThrough)
-    val targetX =
-      if (isUserDragging) params.x else resolveTargetX(config, widthPx, displayWidthPx)
-    val targetY =
-      if (isUserDragging) params.y
-      else config.overlayY.coerceIn(0, (displayHeightPx - heightPx).coerceAtLeast(0))
-
-    if (
-      params.width != widthPx ||
-        params.height != heightPx ||
-        params.flags != targetFlags ||
-        params.x != targetX ||
-        params.y != targetY
-    ) {
-      params.width = widthPx
-      params.height = heightPx
-      params.flags = targetFlags
-      params.x = targetX
-      params.y = targetY
-      windowManager.updateViewLayout(root, params)
-    }
-
-    val bgAlpha = (config.backgroundOpacity * 255f).roundToInt().coerceIn(0, 255)
-    val strokeAlpha = ((config.backgroundOpacity * 0.35f) * 255f).roundToInt().coerceIn(24, 96)
-    val backgroundDrawable =
-      GradientDrawable().apply {
-        shape = GradientDrawable.RECTANGLE
-        cornerRadius = dpToPx(config.cornerRadiusDp).toFloat()
-        setColor(Color.argb(bgAlpha, 0, 0, 0))
-        setStroke(dpToPx(1f), Color.argb(strokeAlpha, 255, 255, 255))
-      }
-    card.background = backgroundDrawable
-
-    val isCompactBar = config.windowHeightDp < 34f
-    val vertPadDp = ((config.windowHeightDp - 20f) * 0.2f).coerceIn(1f, 8f)
-    val endPadDp = if (config.clickThrough) 12f else 26f
-    card.setPadding(dpToPx(12f), dpToPx(vertPadDp), dpToPx(endPadDp), dpToPx(vertPadDp))
-
-    closeButton?.let { btn ->
-      btn.visibility = if (config.clickThrough) View.GONE else View.VISIBLE
-      val btnHeightPx = if (isCompactBar) dpToPx(18f) else dpToPx(26f)
-      val btnWidthPx = if (isCompactBar) dpToPx(22f) else dpToPx(26f)
-      val iconPad = if (isCompactBar) dpToPx(4f) else dpToPx(7f)
-      btn.setPadding(iconPad, iconPad, iconPad, iconPad)
-      btn.layoutParams =
-        FrameLayout.LayoutParams(btnWidthPx, btnHeightPx).apply {
-          gravity =
-            if (isCompactBar) Gravity.CENTER_VERTICAL or Gravity.END
-            else Gravity.TOP or Gravity.END
-          topMargin = if (isCompactBar) 0 else dpToPx(2f)
-          marginEnd = dpToPx(2f)
-        }
-    }
-
+    val showTitle = config.showTitle || !config.showArtist
+    val showArtist = config.showArtist
+    val titleText = normalizeText(playback.title).ifBlank { getString(R.string.waiting_for_media_title) }
+    val artistText = normalizeText(playback.artist).ifBlank { getString(R.string.waiting_for_media_artist) }
     val titleSizeSp = config.titleTextSizeSp
     val artistSizeSp = config.artistTextSizeSp
-    titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, titleSizeSp)
-    artistTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, artistSizeSp)
+
+    val strokePadX = if (config.showTextOutline) dpToPx(2f) else 0
+    val strokePadY = if (config.showTextOutline) dpToPx(1f) else 0
+    titleTv.setPadding(strokePadX, strokePadY, strokePadX, strokePadY)
+    artistTv.setPadding(strokePadX, strokePadY, strokePadX, strokePadY)
+    titleTv.showOutline = config.showTextOutline
+    artistTv.showOutline = config.showTextOutline
 
     val (gravityValue, textAlignValue) =
       when (config.textAlignment) {
@@ -592,44 +537,150 @@ class FloatingMediaService : Service() {
     artistTv.gravity = gravityValue
     artistTv.textAlignment = textAlignValue
 
-    val dotSizePx = if (isCompactBar) dpToPx(6f) else dpToPx(8f)
-    dot.layoutParams =
-      LinearLayout.LayoutParams(dotSizePx, dotSizePx).apply {
-        marginEnd = if (isCompactBar) dpToPx(7f) else dpToPx(10f)
-      }
-    dot.visibility = if (config.showPlaybackIndicator) View.VISIBLE else View.GONE
-    val dotColor =
-      when (playback.playbackState) {
-        PlaybackState.STATE_PLAYING -> Color.rgb(34, 197, 94)
-        PlaybackState.STATE_PAUSED -> Color.rgb(245, 158, 11)
-        else -> Color.rgb(148, 163, 184)
-      }
-    dot.background =
-      GradientDrawable().apply {
-        shape = GradientDrawable.OVAL
-        setColor(dotColor)
-      }
+    if (showTitle && showArtist) {
+      if (config.lineCount == 1) {
+        val firstText = if (config.swapTitleAndArtist) artistText else titleText
+        val secondText = if (config.swapTitleAndArtist) titleText else artistText
+        val firstSizeSp = if (config.swapTitleAndArtist) artistSizeSp else titleSizeSp
+        val secondSizeSp = if (config.swapTitleAndArtist) titleSizeSp else artistSizeSp
 
-    val titleText = playback.title.ifBlank { getString(R.string.waiting_for_media_title) }
-    val artistText = playback.artist.ifBlank { getString(R.string.waiting_for_media_artist) }
-    if (isCompactBar) {
-      val ssb = SpannableStringBuilder(titleText)
-      val artistStart = ssb.length
-      ssb.append(" — ").append(artistText)
-      ssb.setSpan(
-        RelativeSizeSpan((artistSizeSp / titleSizeSp).coerceAtLeast(0.4f)),
-        artistStart,
-        ssb.length,
-        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-      )
-      titleTv.text = ssb
+        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, firstSizeSp)
+        val ssb = SpannableStringBuilder(firstText)
+        val secondStart = ssb.length
+        ssb.append(" — ").append(secondText)
+        ssb.setSpan(
+          RelativeSizeSpan((secondSizeSp / firstSizeSp).coerceAtLeast(0.4f)),
+          secondStart,
+          ssb.length,
+          Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+        )
+        titleTv.text = ssb
+        titleTv.visibility = View.VISIBLE
+        artistTv.visibility = View.GONE
+      } else {
+        val firstText = if (config.swapTitleAndArtist) artistText else titleText
+        val secondText = if (config.swapTitleAndArtist) titleText else artistText
+        val firstSizeSp = if (config.swapTitleAndArtist) artistSizeSp else titleSizeSp
+        val secondSizeSp = if (config.swapTitleAndArtist) titleSizeSp else artistSizeSp
+
+        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, firstSizeSp)
+        titleTv.text = firstText
+        titleTv.visibility = View.VISIBLE
+
+        artistTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, secondSizeSp)
+        artistTv.text = secondText
+        artistTv.visibility = View.VISIBLE
+        (artistTv.layoutParams as? LinearLayout.LayoutParams)?.topMargin =
+          if (config.windowHeightDp < 46f) 0 else dpToPx(2f)
+      }
+    } else if (showTitle) {
+      titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, titleSizeSp)
+      titleTv.text = titleText
+      titleTv.visibility = View.VISIBLE
       artistTv.visibility = View.GONE
     } else {
-      titleTv.text = titleText
-      artistTv.text = artistText
-      artistTv.visibility = View.VISIBLE
-      (artistTv.layoutParams as? LinearLayout.LayoutParams)?.topMargin =
-        if (config.windowHeightDp < 46f) 0 else dpToPx(2f)
+      titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, artistSizeSp)
+      titleTv.text = artistText
+      titleTv.visibility = View.VISIBLE
+      artistTv.visibility = View.GONE
+    }
+
+    val isSingleRow = artistTv.visibility != View.VISIBLE || config.windowHeightDp < 34f
+    val marginPx = dpToPx(config.overlayMarginDp)
+    val endPadPx = if (config.clickThrough) marginPx else maxOf(marginPx, dpToPx(22f))
+    card.setPadding(marginPx, marginPx, endPadPx, marginPx)
+
+    closeButton?.let { btn ->
+      btn.visibility = if (config.clickThrough) View.GONE else View.VISIBLE
+      val btnHeightPx = if (isSingleRow) dpToPx(18f) else dpToPx(24f)
+      val btnWidthPx = if (isSingleRow) dpToPx(22f) else dpToPx(24f)
+      val iconPad = if (isSingleRow) dpToPx(4f) else dpToPx(6f)
+      btn.setPadding(iconPad, iconPad, iconPad, iconPad)
+      btn.layoutParams =
+        FrameLayout.LayoutParams(btnWidthPx, btnHeightPx).apply {
+          gravity =
+            if (isSingleRow) Gravity.CENTER_VERTICAL or Gravity.END
+            else Gravity.TOP or Gravity.END
+          topMargin = if (isSingleRow) 0 else dpToPx(2f)
+          marginEnd = dpToPx(2f)
+        }
+    }
+
+    val bgAlpha = (config.backgroundOpacity * 255f).roundToInt().coerceIn(0, 255)
+    val backgroundDrawable =
+      GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = dpToPx(config.cornerRadiusDp).toFloat()
+        setColor(Color.argb(bgAlpha, 0, 0, 0))
+        if (config.showWindowOutline) {
+          val strokeAlpha = ((config.backgroundOpacity * 0.35f) * 255f).roundToInt().coerceIn(24, 96)
+          setStroke(dpToPx(1f), Color.argb(strokeAlpha, 255, 255, 255))
+        }
+      }
+    card.background = backgroundDrawable
+
+    val (displayWidthPx, displayHeightPx) = getDisplayBoundsPx()
+    val requestedWidthPx = resolveTargetWidthPx(config.windowWidthDp, displayWidthPx)
+    val horizontalChromePx = marginPx + endPadPx + strokePadX * 2
+    val topDesiredPx =
+      if (titleTv.visibility == View.VISIBLE && !titleTv.text.isNullOrEmpty()) {
+        ceil(Layout.getDesiredWidth(titleTv.text, titleTv.paint).toDouble()).toInt()
+      } else {
+        0
+      }
+    val bottomDesiredPx =
+      if (artistTv.visibility == View.VISIBLE && !artistTv.text.isNullOrEmpty()) {
+        ceil(Layout.getDesiredWidth(artistTv.text, artistTv.paint).toDouble()).toInt()
+      } else {
+        0
+      }
+
+    val widthPx =
+      if (config.wordWrap) {
+        val topCharPx =
+          if (titleTv.visibility == View.VISIBLE) {
+            ceil(titleTv.paint.measureText("M").toDouble()).toInt()
+          } else {
+            0
+          }
+        val bottomCharPx =
+          if (artistTv.visibility == View.VISIBLE) {
+            ceil(artistTv.paint.measureText("M").toDouble()).toInt()
+          } else {
+            0
+          }
+        val minFixedWidthPx = maxOf(topCharPx, bottomCharPx) + horizontalChromePx
+        maxOf(requestedWidthPx, minFixedWidthPx).coerceAtMost(displayWidthPx)
+      } else {
+        val naturalWidthPx = maxOf(topDesiredPx, bottomDesiredPx) + horizontalChromePx + dpToPx(2f)
+        maxOf(requestedWidthPx, naturalWidthPx).coerceAtMost(displayWidthPx)
+      }
+
+    val minHeightPx = dpToPx(config.windowHeightDp)
+    root.minimumHeight = minHeightPx
+    card.minimumHeight = minHeightPx
+
+    val effectiveHeightPx = root.height.takeIf { it > 0 } ?: minHeightPx
+    val targetFlags = resolveWindowFlags(config.clickThrough)
+    val targetX =
+      if (isUserDragging) params.x else resolveTargetX(config, widthPx, displayWidthPx)
+    val targetY =
+      if (isUserDragging) params.y
+      else config.overlayY.coerceIn(0, (displayHeightPx - effectiveHeightPx).coerceAtLeast(0))
+
+    if (
+      params.width != widthPx ||
+        params.height != WindowManager.LayoutParams.WRAP_CONTENT ||
+        params.flags != targetFlags ||
+        params.x != targetX ||
+        params.y != targetY
+    ) {
+      params.width = widthPx
+      params.height = WindowManager.LayoutParams.WRAP_CONTENT
+      params.flags = targetFlags
+      params.x = targetX
+      params.y = targetY
+      windowManager.updateViewLayout(root, params)
     }
   }
 
@@ -640,7 +691,6 @@ class FloatingMediaService : Service() {
     overlayAttached = false
     overlayRoot = null
     cardContainer = null
-    statusDotView = null
     titleTextView = null
     artistTextView = null
     textColumn = null
@@ -689,6 +739,9 @@ class FloatingMediaService : Service() {
     }
   }
 
+  private fun normalizeText(raw: String): String =
+    raw.trim().replace(MULTI_SPACE_REGEX, " ")
+
   private fun dpToPx(dp: Float): Int =
     TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, dp, resources.displayMetrics)
       .roundToInt()
@@ -696,6 +749,14 @@ class FloatingMediaService : Service() {
   private class OutlinedTextView(context: Context) : TextView(context) {
     private var suppressInvalidate = false
     private var fillColor = Color.WHITE
+
+    var showOutline: Boolean = true
+      set(value) {
+        if (field != value) {
+          field = value
+          invalidate()
+        }
+      }
 
     override fun setTextColor(color: Int) {
       if (!suppressInvalidate) {
@@ -719,17 +780,19 @@ class FloatingMediaService : Service() {
     }
 
     override fun onDraw(canvas: Canvas) {
-      val density = resources.displayMetrics.density.coerceAtLeast(1f)
-      val strokePx = (textSize * 0.16f).coerceIn(density * 1.2f, density * 3.0f)
       val p = paint
       suppressInvalidate = true
       try {
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = strokePx
-        p.strokeJoin = Paint.Join.ROUND
-        p.strokeCap = Paint.Cap.ROUND
-        super.setTextColor(Color.BLACK)
-        super.onDraw(canvas)
+        if (showOutline) {
+          val density = resources.displayMetrics.density.coerceAtLeast(1f)
+          val strokePx = (textSize * 0.16f).coerceIn(density * 1.2f, density * 3.0f)
+          p.style = Paint.Style.STROKE
+          p.strokeWidth = strokePx
+          p.strokeJoin = Paint.Join.ROUND
+          p.strokeCap = Paint.Cap.ROUND
+          super.setTextColor(Color.BLACK)
+          super.onDraw(canvas)
+        }
 
         p.style = Paint.Style.FILL
         super.setTextColor(fillColor)
@@ -741,14 +804,18 @@ class FloatingMediaService : Service() {
   }
 
   companion object {
+    private val MULTI_SPACE_REGEX = Regex("\\s+")
     const val CHANNEL_ID = "trackfloat_media_channel"
     const val NOTIFICATION_ID = 4001
 
-    const val ACTION_SHOW_OVERLAY = "com.example.action.SHOW_OVERLAY"
-    const val ACTION_HIDE_OVERLAY = "com.example.action.HIDE_OVERLAY"
-    const val ACTION_PLAY_PAUSE = "com.example.action.PLAY_PAUSE"
-    const val ACTION_NEXT = "com.example.action.NEXT"
-    const val ACTION_PREVIOUS = "com.example.action.PREVIOUS"
-    const val ACTION_SYNC_NOTIFICATION = "com.example.action.SYNC_NOTIFICATION"
+    const val ACTION_SHOW_OVERLAY = "com.uncute.floatingsongtitle.action.SHOW_OVERLAY"
+    const val ACTION_HIDE_OVERLAY = "com.uncute.floatingsongtitle.action.HIDE_OVERLAY"
+    const val ACTION_EXIT_APP = "com.uncute.floatingsongtitle.action.EXIT_APP"
+    const val ACTION_TOGGLE_CLICK_THROUGH =
+      "com.uncute.floatingsongtitle.action.TOGGLE_CLICK_THROUGH"
+    const val ACTION_PLAY_PAUSE = "com.uncute.floatingsongtitle.action.PLAY_PAUSE"
+    const val ACTION_NEXT = "com.uncute.floatingsongtitle.action.NEXT"
+    const val ACTION_PREVIOUS = "com.uncute.floatingsongtitle.action.PREVIOUS"
+    const val ACTION_SYNC_NOTIFICATION = "com.uncute.floatingsongtitle.action.SYNC_NOTIFICATION"
   }
 }

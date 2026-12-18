@@ -8,6 +8,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -21,7 +22,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -57,6 +57,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -64,8 +65,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.model.OverlayConfig
 import com.example.ui.components.ConfigurationPanel
-import com.example.ui.components.LivePreviewCard
 import com.example.ui.components.MediaSessionPanel
 import com.example.ui.theme.AmberPaused
 import com.example.ui.theme.CyanAccent
@@ -76,6 +77,7 @@ import com.example.ui.theme.StudioBorder
 import com.example.ui.theme.StudioObsidian
 import com.example.ui.theme.StudioSurface
 import com.example.ui.theme.StudioSurfaceHigh
+import kotlin.math.roundToInt
 
 @Composable
 fun TrackFloatScreen(viewModel: TrackFloatViewModel) {
@@ -90,9 +92,6 @@ fun TrackFloatScreen(viewModel: TrackFloatViewModel) {
   val hasNotificationAccess by viewModel.hasNotificationAccess.collectAsStateWithLifecycle()
   val externalSessions by viewModel.externalSessions.collectAsStateWithLifecycle()
   val pinnedPackage by viewModel.pinnedPackage.collectAsStateWithLifecycle()
-  val currentTrackId by viewModel.currentTrackId.collectAsStateWithLifecycle()
-  val customTitle by viewModel.customTitleInput.collectAsStateWithLifecycle()
-  val customArtist by viewModel.customArtistInput.collectAsStateWithLifecycle()
 
   var hasNotificationPermission by remember {
     mutableStateOf(
@@ -203,16 +202,18 @@ fun TrackFloatScreen(viewModel: TrackFloatViewModel) {
           modifier =
             Modifier.fillMaxSize()
               .widthIn(max = 1120.dp)
-              .padding(horizontal = 24.dp, vertical = 16.dp),
-          horizontalArrangement = Arrangement.spacedBy(20.dp),
+              .padding(horizontal = 12.dp, vertical = 6.dp),
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
           LazyColumn(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            contentPadding = PaddingValues(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            contentPadding = PaddingValues(bottom = 8.dp),
           ) {
             item {
               AppHeaderAndOverlayCard(
+                config = config,
+                maxDisplayWidthDp = maxDisplayWidthDp,
                 hasOverlayPermission = hasOverlayPermission,
                 hasNotificationAccess = hasNotificationAccess,
                 hasNotificationPermission = hasNotificationPermission,
@@ -220,6 +221,7 @@ fun TrackFloatScreen(viewModel: TrackFloatViewModel) {
                 onGrantNotificationAccess = onGrantNotificationAccess,
                 onLaunchOverlay = onLaunchOverlayClick,
                 onStopOverlay = { viewModel.stopFloatingOverlay() },
+                onExitApp = { viewModel.exitAppCompletely() },
                 onRequestNotifications = {
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -228,26 +230,12 @@ fun TrackFloatScreen(viewModel: TrackFloatViewModel) {
               )
             }
             item {
-              LivePreviewCard(
-                config = config,
-                maxDisplayWidthDp = maxDisplayWidthDp,
-              )
-            }
-            item {
               MediaSessionPanel(
                 playbackInfo = playbackInfo,
                 hasNotificationAccess = hasNotificationAccess,
                 externalSessions = externalSessions,
                 pinnedPackage = pinnedPackage,
-                sampleTracks = viewModel.sampleTracks,
-                currentTrackId = currentTrackId,
-                customTitle = customTitle,
-                customArtist = customArtist,
                 onPinPackage = viewModel::pinExternalPackage,
-                onCustomTitleChange = viewModel::onCustomTitleChange,
-                onCustomArtistChange = viewModel::onCustomArtistChange,
-                onApplyCustomMetadata = viewModel::applyCustomTrackMetadata,
-                onSelectTrack = viewModel::selectSampleTrack,
                 onTogglePlayPause = viewModel::togglePlayPause,
                 onPrevious = viewModel::skipToPrevious,
                 onNext = viewModel::skipToNext,
@@ -257,8 +245,8 @@ fun TrackFloatScreen(viewModel: TrackFloatViewModel) {
 
           LazyColumn(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            contentPadding = PaddingValues(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            contentPadding = PaddingValues(bottom = 8.dp),
           ) {
             item {
               ConfigurationPanel(
@@ -266,12 +254,20 @@ fun TrackFloatScreen(viewModel: TrackFloatViewModel) {
                 maxDisplayWidthDp = maxDisplayWidthDp,
                 onTitleTextSizeChange = viewModel::setTitleTextSize,
                 onArtistTextSizeChange = viewModel::setArtistTextSize,
+                onLinkTextSizesChange = viewModel::setLinkTextSizes,
+                onLineCountChange = viewModel::setLineCount,
+                onShowTitleChange = viewModel::setShowTitle,
+                onShowArtistChange = viewModel::setShowArtist,
+                onSwapTitleAndArtistChange = viewModel::setSwapTitleAndArtist,
+                onWordWrapChange = viewModel::setWordWrap,
                 onWindowWidthChange = viewModel::setWindowWidth,
                 onWindowHeightChange = viewModel::setWindowHeight,
+                onOverlayMarginChange = viewModel::setOverlayMargin,
                 onAlignmentChange = viewModel::setTextAlignment,
                 onOpacityChange = viewModel::setBackgroundOpacity,
                 onCornerRadiusChange = viewModel::setCornerRadius,
-                onShowIndicatorChange = viewModel::setShowPlaybackIndicator,
+                onShowWindowOutlineChange = viewModel::setShowWindowOutline,
+                onShowTextOutlineChange = viewModel::setShowTextOutline,
                 onClickThroughChange = viewModel::setClickThrough,
                 onCenterOverlay = viewModel::centerOverlayHorizontally,
                 onSaveSettings = onSaveSettingsClick,
@@ -285,11 +281,13 @@ fun TrackFloatScreen(viewModel: TrackFloatViewModel) {
       } else {
         LazyColumn(
           modifier = Modifier.fillMaxSize().widthIn(max = 620.dp),
-          contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-          verticalArrangement = Arrangement.spacedBy(16.dp),
+          contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
           item {
             AppHeaderAndOverlayCard(
+              config = config,
+              maxDisplayWidthDp = maxDisplayWidthDp,
               hasOverlayPermission = hasOverlayPermission,
               hasNotificationAccess = hasNotificationAccess,
               hasNotificationPermission = hasNotificationPermission,
@@ -297,6 +295,7 @@ fun TrackFloatScreen(viewModel: TrackFloatViewModel) {
               onGrantNotificationAccess = onGrantNotificationAccess,
               onLaunchOverlay = onLaunchOverlayClick,
               onStopOverlay = { viewModel.stopFloatingOverlay() },
+              onExitApp = { viewModel.exitAppCompletely() },
               onRequestNotifications = {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                   notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -305,23 +304,25 @@ fun TrackFloatScreen(viewModel: TrackFloatViewModel) {
             )
           }
           item {
-            LivePreviewCard(
-              config = config,
-              maxDisplayWidthDp = maxDisplayWidthDp,
-            )
-          }
-          item {
             ConfigurationPanel(
               config = config,
               maxDisplayWidthDp = maxDisplayWidthDp,
               onTitleTextSizeChange = viewModel::setTitleTextSize,
               onArtistTextSizeChange = viewModel::setArtistTextSize,
+              onLinkTextSizesChange = viewModel::setLinkTextSizes,
+              onLineCountChange = viewModel::setLineCount,
+              onShowTitleChange = viewModel::setShowTitle,
+              onShowArtistChange = viewModel::setShowArtist,
+              onSwapTitleAndArtistChange = viewModel::setSwapTitleAndArtist,
+              onWordWrapChange = viewModel::setWordWrap,
               onWindowWidthChange = viewModel::setWindowWidth,
               onWindowHeightChange = viewModel::setWindowHeight,
+              onOverlayMarginChange = viewModel::setOverlayMargin,
               onAlignmentChange = viewModel::setTextAlignment,
               onOpacityChange = viewModel::setBackgroundOpacity,
               onCornerRadiusChange = viewModel::setCornerRadius,
-              onShowIndicatorChange = viewModel::setShowPlaybackIndicator,
+              onShowWindowOutlineChange = viewModel::setShowWindowOutline,
+              onShowTextOutlineChange = viewModel::setShowTextOutline,
               onClickThroughChange = viewModel::setClickThrough,
               onCenterOverlay = viewModel::centerOverlayHorizontally,
               onSaveSettings = onSaveSettingsClick,
@@ -336,21 +337,12 @@ fun TrackFloatScreen(viewModel: TrackFloatViewModel) {
               hasNotificationAccess = hasNotificationAccess,
               externalSessions = externalSessions,
               pinnedPackage = pinnedPackage,
-              sampleTracks = viewModel.sampleTracks,
-              currentTrackId = currentTrackId,
-              customTitle = customTitle,
-              customArtist = customArtist,
               onPinPackage = viewModel::pinExternalPackage,
-              onCustomTitleChange = viewModel::onCustomTitleChange,
-              onCustomArtistChange = viewModel::onCustomArtistChange,
-              onApplyCustomMetadata = viewModel::applyCustomTrackMetadata,
-              onSelectTrack = viewModel::selectSampleTrack,
               onTogglePlayPause = viewModel::togglePlayPause,
               onPrevious = viewModel::skipToPrevious,
               onNext = viewModel::skipToNext,
             )
           }
-          item { Spacer(modifier = Modifier.height(16.dp)) }
         }
       }
     }
@@ -359,6 +351,8 @@ fun TrackFloatScreen(viewModel: TrackFloatViewModel) {
 
 @Composable
 private fun AppHeaderAndOverlayCard(
+  config: OverlayConfig,
+  maxDisplayWidthDp: Float,
   hasOverlayPermission: Boolean,
   hasNotificationAccess: Boolean,
   hasNotificationPermission: Boolean,
@@ -366,184 +360,204 @@ private fun AppHeaderAndOverlayCard(
   onGrantNotificationAccess: () -> Unit,
   onLaunchOverlay: () -> Unit,
   onStopOverlay: () -> Unit,
+  onExitApp: () -> Unit,
   onRequestNotifications: () -> Unit,
 ) {
-  Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-          modifier =
-            Modifier.size(44.dp)
-              .clip(RoundedCornerShape(12.dp))
-              .background(StudioSurfaceHigh)
-              .border(1.dp, EmeraldGlow.copy(alpha = 0.4f), RoundedCornerShape(12.dp)),
-          contentAlignment = Alignment.Center,
-        ) {
-          Icon(
-            painter = painterResource(R.drawable.ic_pip),
-            contentDescription = stringResource(R.string.app_name),
-            tint = EmeraldGlow,
-            modifier = Modifier.size(22.dp),
-          )
-        }
-        Spacer(modifier = Modifier.width(12.dp))
-        Column {
-          Text(
-            text = stringResource(R.string.app_name),
-            style = MaterialTheme.typography.headlineMedium,
-            color = PureWhite,
-          )
-          Text(
-            text = stringResource(R.string.header_subtitle),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MutedSlate,
-          )
-        }
-      }
-    }
+  val clampedWidthDp = config.windowWidthDp.coerceIn(OverlayConfig.MIN_WIDTH_DP, maxDisplayWidthDp)
 
-    Surface(
-      modifier = Modifier.fillMaxWidth().testTag("overlay_control_card"),
-      shape = MaterialTheme.shapes.large,
-      color = StudioSurface,
-      tonalElevation = 2.dp,
-    ) {
-      Column(modifier = Modifier.padding(16.dp)) {
+  Surface(
+    modifier = Modifier.fillMaxWidth().testTag("overlay_control_card"),
+    shape = MaterialTheme.shapes.medium,
+    color = StudioSurface,
+    tonalElevation = 2.dp,
+  ) {
+    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
         Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
+          modifier = Modifier.weight(1f),
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Column(modifier = Modifier.weight(1f)) {
-            Text(
-              text = stringResource(R.string.overlay_card_title),
-              style = MaterialTheme.typography.titleMedium,
-              color = PureWhite,
+          Box(
+            modifier =
+              Modifier.size(24.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(StudioSurfaceHigh)
+                .border(1.dp, EmeraldGlow.copy(alpha = 0.4f), RoundedCornerShape(6.dp)),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              painter = painterResource(R.drawable.ic_pip),
+              contentDescription = stringResource(R.string.app_name),
+              tint = EmeraldGlow,
+              modifier = Modifier.size(14.dp),
             )
-            Spacer(modifier = Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              val dotColor = if (isOverlayRunning) EmeraldGlow else AmberPaused
-              Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(dotColor))
-              Spacer(modifier = Modifier.width(8.dp))
-              Text(
-                text =
-                  stringResource(
-                    if (isOverlayRunning) R.string.overlay_status_active
-                    else R.string.overlay_status_inactive
-                  ),
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (isOverlayRunning) EmeraldGlow else MutedSlate,
-                modifier = Modifier.testTag("overlay_status_text"),
-              )
-            }
           }
-          if (hasNotificationAccess) {
-            Row(
+          Spacer(modifier = Modifier.width(7.dp))
+          Text(
+            text = stringResource(R.string.app_name),
+            style = MaterialTheme.typography.titleMedium,
+            color = PureWhite,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+        if (hasNotificationAccess) {
+          Row(
+            modifier =
+              Modifier.clip(RoundedCornerShape(50))
+                .background(EmeraldGlow.copy(alpha = 0.14f))
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.CheckCircle,
+              contentDescription = null,
+              tint = EmeraldGlow,
+              modifier = Modifier.size(11.dp),
+            )
+            Spacer(modifier = Modifier.width(3.dp))
+            Text(
+              text = stringResource(R.string.notification_access_granted),
+              style = MaterialTheme.typography.labelSmall,
+              color = EmeraldGlow,
+            )
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(4.dp))
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Row(
+          modifier = Modifier.weight(1f),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          val dotColor = if (isOverlayRunning) EmeraldGlow else AmberPaused
+          Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(dotColor))
+          Spacer(modifier = Modifier.width(5.dp))
+          Text(
+            text =
+              stringResource(
+                if (isOverlayRunning) R.string.overlay_status_active
+                else R.string.overlay_status_inactive
+              ),
+            style = MaterialTheme.typography.labelSmall,
+            color = if (isOverlayRunning) EmeraldGlow else MutedSlate,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.testTag("overlay_status_text"),
+          )
+        }
+        Text(
+          text =
+            stringResource(
+              R.string.preview_dimensions_format,
+              clampedWidthDp.roundToInt(),
+              config.windowHeightDp.roundToInt(),
+              config.titleTextSizeSp.roundToInt(),
+              config.artistTextSizeSp.roundToInt(),
+              (config.backgroundOpacity * 100f).roundToInt(),
+            ),
+          style = MaterialTheme.typography.labelSmall,
+          color = MutedSlate,
+          maxLines = 1,
+          modifier = Modifier.testTag("preview_metrics_label"),
+        )
+      }
+
+      if (!hasNotificationAccess) {
+        Spacer(modifier = Modifier.height(6.dp))
+        Box(
+          modifier =
+            Modifier.fillMaxWidth()
+              .clip(RoundedCornerShape(8.dp))
+              .background(CyanAccent.copy(alpha = 0.12f))
+              .border(1.dp, CyanAccent.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+              .padding(8.dp)
+        ) {
+          Column {
+            Text(
+              text = stringResource(R.string.notification_access_required_title),
+              style = MaterialTheme.typography.labelMedium,
+              color = CyanAccent,
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+              text = stringResource(R.string.notification_access_required_desc),
+              style = MaterialTheme.typography.bodySmall,
+              color = PureWhite.copy(alpha = 0.85f),
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Button(
+              onClick = onGrantNotificationAccess,
+              colors =
+                ButtonDefaults.buttonColors(
+                  containerColor = CyanAccent,
+                  contentColor = StudioObsidian,
+                ),
+              shape = RoundedCornerShape(8.dp),
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
               modifier =
-                Modifier.clip(RoundedCornerShape(50))
-                  .background(EmeraldGlow.copy(alpha = 0.14f))
-                  .padding(horizontal = 10.dp, vertical = 4.dp),
-              verticalAlignment = Alignment.CenterVertically,
+                Modifier.fillMaxWidth()
+                  .height(34.dp)
+                  .testTag("grant_notification_access_button"),
             ) {
               Icon(
-                imageVector = Icons.Rounded.CheckCircle,
+                painter = painterResource(R.drawable.ic_open_in_new),
                 contentDescription = null,
-                tint = EmeraldGlow,
                 modifier = Modifier.size(14.dp),
               )
-              Spacer(modifier = Modifier.width(4.dp))
+              Spacer(modifier = Modifier.width(5.dp))
               Text(
-                text = stringResource(R.string.notification_access_granted),
-                style = MaterialTheme.typography.labelSmall,
-                color = EmeraldGlow,
+                text = stringResource(R.string.action_grant_notification_access),
+                style = MaterialTheme.typography.labelMedium,
               )
             }
           }
         }
+      }
 
-        if (!hasNotificationAccess) {
-          Spacer(modifier = Modifier.height(12.dp))
-          Box(
-            modifier =
-              Modifier.fillMaxWidth()
-                .clip(MaterialTheme.shapes.medium)
-                .background(CyanAccent.copy(alpha = 0.12f))
-                .border(1.dp, CyanAccent.copy(alpha = 0.4f), MaterialTheme.shapes.medium)
-                .padding(12.dp)
-          ) {
-            Column {
-              Text(
-                text = stringResource(R.string.notification_access_required_title),
-                style = MaterialTheme.typography.labelLarge,
-                color = CyanAccent,
-              )
-              Spacer(modifier = Modifier.height(4.dp))
-              Text(
-                text = stringResource(R.string.notification_access_required_desc),
-                style = MaterialTheme.typography.bodyMedium,
-                color = PureWhite.copy(alpha = 0.85f),
-              )
-              Spacer(modifier = Modifier.height(10.dp))
-              Button(
-                onClick = onGrantNotificationAccess,
-                colors =
-                  ButtonDefaults.buttonColors(
-                    containerColor = CyanAccent,
-                    contentColor = StudioObsidian,
-                  ),
-                shape = MaterialTheme.shapes.medium,
-                modifier =
-                  Modifier.fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("grant_notification_access_button"),
-              ) {
-                Icon(
-                  painter = painterResource(R.drawable.ic_open_in_new),
-                  contentDescription = null,
-                  modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                  text = stringResource(R.string.action_grant_notification_access),
-                  style = MaterialTheme.typography.labelLarge,
-                )
-              }
-            }
+      if (!hasOverlayPermission) {
+        Spacer(modifier = Modifier.height(6.dp))
+        Box(
+          modifier =
+            Modifier.fillMaxWidth()
+              .clip(RoundedCornerShape(8.dp))
+              .background(AmberPaused.copy(alpha = 0.12f))
+              .border(1.dp, AmberPaused.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+              .padding(8.dp)
+        ) {
+          Column {
+            Text(
+              text = stringResource(R.string.overlay_permission_required_title),
+              style = MaterialTheme.typography.labelMedium,
+              color = AmberPaused,
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+              text = stringResource(R.string.overlay_permission_required_desc),
+              style = MaterialTheme.typography.bodySmall,
+              color = PureWhite.copy(alpha = 0.85f),
+            )
           }
         }
+      }
 
-        if (!hasOverlayPermission) {
-          Spacer(modifier = Modifier.height(12.dp))
-          Box(
-            modifier =
-              Modifier.fillMaxWidth()
-                .clip(MaterialTheme.shapes.medium)
-                .background(AmberPaused.copy(alpha = 0.12f))
-                .border(1.dp, AmberPaused.copy(alpha = 0.4f), MaterialTheme.shapes.medium)
-                .padding(12.dp)
-          ) {
-            Column {
-              Text(
-                text = stringResource(R.string.overlay_permission_required_title),
-                style = MaterialTheme.typography.labelLarge,
-                color = AmberPaused,
-              )
-              Spacer(modifier = Modifier.height(4.dp))
-              Text(
-                text = stringResource(R.string.overlay_permission_required_desc),
-                style = MaterialTheme.typography.bodyMedium,
-                color = PureWhite.copy(alpha = 0.85f),
-              )
-            }
-          }
-        }
+      Spacer(modifier = Modifier.height(6.dp))
 
-        Spacer(modifier = Modifier.height(14.dp))
-
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
         if (!hasOverlayPermission) {
           Button(
             onClick = onLaunchOverlay,
@@ -552,37 +566,43 @@ private fun AppHeaderAndOverlayCard(
                 containerColor = AmberPaused,
                 contentColor = StudioObsidian,
               ),
-            shape = MaterialTheme.shapes.medium,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("grant_overlay_button"),
+            shape = RoundedCornerShape(8.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+            modifier = Modifier.weight(0.66f).height(36.dp).testTag("grant_overlay_button"),
           ) {
             Icon(
               painter = painterResource(R.drawable.ic_open_in_new),
               contentDescription = null,
-              modifier = Modifier.size(18.dp),
+              modifier = Modifier.size(14.dp),
             )
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(5.dp))
             Text(
               text = stringResource(R.string.action_grant_overlay_permission),
-              style = MaterialTheme.typography.labelLarge,
+              style = MaterialTheme.typography.labelMedium,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
           }
         } else if (isOverlayRunning) {
           OutlinedButton(
             onClick = onStopOverlay,
-            shape = MaterialTheme.shapes.medium,
+            shape = RoundedCornerShape(8.dp),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = PureWhite),
-            border = androidx.compose.foundation.BorderStroke(1.dp, StudioBorder),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("stop_overlay_button"),
+            border = BorderStroke(1.dp, StudioBorder),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+            modifier = Modifier.weight(0.66f).height(36.dp).testTag("stop_overlay_button"),
           ) {
             Icon(
               painter = painterResource(R.drawable.ic_layers_clear),
               contentDescription = null,
-              modifier = Modifier.size(18.dp),
+              modifier = Modifier.size(14.dp),
             )
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(5.dp))
             Text(
               text = stringResource(R.string.action_stop_overlay),
-              style = MaterialTheme.typography.labelLarge,
+              style = MaterialTheme.typography.labelMedium,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
           }
         } else {
@@ -593,45 +613,69 @@ private fun AppHeaderAndOverlayCard(
                 containerColor = EmeraldGlow,
                 contentColor = StudioObsidian,
               ),
-            shape = MaterialTheme.shapes.medium,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("start_overlay_button"),
+            shape = RoundedCornerShape(8.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+            modifier = Modifier.weight(0.66f).height(36.dp).testTag("start_overlay_button"),
           ) {
             Icon(
               painter = painterResource(R.drawable.ic_layers),
               contentDescription = null,
-              modifier = Modifier.size(18.dp),
+              modifier = Modifier.size(14.dp),
             )
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(5.dp))
             Text(
               text = stringResource(R.string.action_start_overlay),
-              style = MaterialTheme.typography.labelLarge,
+              style = MaterialTheme.typography.labelMedium,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
           }
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission) {
-          Spacer(modifier = Modifier.height(8.dp))
-          OutlinedButton(
-            onClick = onRequestNotifications,
-            shape = MaterialTheme.shapes.medium,
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = CyanAccent),
-            border = androidx.compose.foundation.BorderStroke(1.dp, CyanAccent.copy(alpha = 0.4f)),
-            modifier =
-              Modifier.fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .testTag("allow_notifications_button"),
-          ) {
-            Icon(
-              painter = painterResource(R.drawable.ic_notifications_active),
-              contentDescription = null,
-              modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-              text = stringResource(R.string.action_allow_notifications),
-              style = MaterialTheme.typography.labelLarge,
-            )
-          }
+        val exitColor = MaterialTheme.colorScheme.error
+        OutlinedButton(
+          onClick = onExitApp,
+          shape = RoundedCornerShape(8.dp),
+          colors = ButtonDefaults.outlinedButtonColors(contentColor = exitColor),
+          border = BorderStroke(1.dp, exitColor.copy(alpha = 0.55f)),
+          contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+          modifier = Modifier.weight(0.34f).height(36.dp).testTag("exit_app_button"),
+        ) {
+          Icon(
+            painter = painterResource(R.drawable.ic_power_off),
+            contentDescription = null,
+            modifier = Modifier.size(14.dp),
+          )
+          Spacer(modifier = Modifier.width(4.dp))
+          Text(
+            text = stringResource(R.string.action_exit_app),
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+      }
+
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission) {
+        Spacer(modifier = Modifier.height(5.dp))
+        OutlinedButton(
+          onClick = onRequestNotifications,
+          shape = RoundedCornerShape(8.dp),
+          colors = ButtonDefaults.outlinedButtonColors(contentColor = CyanAccent),
+          border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.4f)),
+          contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+          modifier = Modifier.fillMaxWidth().height(34.dp).testTag("allow_notifications_button"),
+        ) {
+          Icon(
+            painter = painterResource(R.drawable.ic_notifications_active),
+            contentDescription = null,
+            modifier = Modifier.size(14.dp),
+          )
+          Spacer(modifier = Modifier.width(5.dp))
+          Text(
+            text = stringResource(R.string.action_allow_notifications),
+            style = MaterialTheme.typography.labelMedium,
+          )
         }
       }
     }

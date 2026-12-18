@@ -258,14 +258,18 @@ class MediaSessionCoordinator private constructor(context: Context) {
         val md = controller.metadata
         val pb = controller.playbackState
         val title =
-          md?.getString(MediaMetadata.METADATA_KEY_TITLE)
-            ?: md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
-            ?: ""
+          normalizeText(
+            md?.getString(MediaMetadata.METADATA_KEY_TITLE)
+              ?: md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+              ?: ""
+          )
         val artist =
-          md?.getString(MediaMetadata.METADATA_KEY_ARTIST)
-            ?: md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
-            ?: md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
-            ?: ""
+          normalizeText(
+            md?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+              ?: md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+              ?: md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
+              ?: ""
+          )
         ActiveSessionSummary(
           packageName = controller.packageName,
           appName = resolveAppLabel(controller.packageName),
@@ -311,15 +315,19 @@ class MediaSessionCoordinator private constructor(context: Context) {
     val state = controller.playbackState
     val pbState = state?.state ?: PlaybackState.STATE_NONE
     val title =
-      metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
-        ?: metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
-        ?: ""
+      normalizeText(
+        metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+          ?: metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+          ?: ""
+      )
     val artist =
-      metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
-        ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
-        ?: metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
-        ?: ""
-    val album = metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: ""
+      normalizeText(
+        metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+          ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+          ?: metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
+          ?: ""
+      )
+    val album = normalizeText(metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: "")
     val duration = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
     val position = state?.position ?: 0L
 
@@ -345,9 +353,12 @@ class MediaSessionCoordinator private constructor(context: Context) {
     if (metadata == null && state == null) return
 
     val pbState = state?.state ?: _playbackInfo.value.playbackState
-    val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: _playbackInfo.value.title
-    val artist = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: _playbackInfo.value.artist
-    val album = metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: _playbackInfo.value.album
+    val title =
+      normalizeText(metadata?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: _playbackInfo.value.title)
+    val artist =
+      normalizeText(metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: _playbackInfo.value.artist)
+    val album =
+      normalizeText(metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: _playbackInfo.value.album)
     val duration = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: _playbackInfo.value.durationMs
     val position = state?.position ?: _playbackInfo.value.positionMs
 
@@ -559,8 +570,8 @@ class MediaSessionCoordinator private constructor(context: Context) {
   }
 
   fun updateCustomTrack(title: String, artist: String) {
-    val cleanTitle = title.trim().ifEmpty { "Untitled Track" }
-    val cleanArtist = artist.trim().ifEmpty { "Unknown Artist" }
+    val cleanTitle = normalizeText(title).ifEmpty { "Untitled Track" }
+    val cleanArtist = normalizeText(artist).ifEmpty { "Unknown Artist" }
     val custom =
       TrackItem(
         id = "custom",
@@ -625,7 +636,11 @@ class MediaSessionCoordinator private constructor(context: Context) {
     progressTickerJob = null
   }
 
+  private fun normalizeText(raw: String): String =
+    raw.trim().replace(MULTI_SPACE_REGEX, " ")
+
   companion object {
+    private val MULTI_SPACE_REGEX = Regex("\\s+")
     @Volatile private var instance: MediaSessionCoordinator? = null
 
     fun getInstance(context: Context): MediaSessionCoordinator {
